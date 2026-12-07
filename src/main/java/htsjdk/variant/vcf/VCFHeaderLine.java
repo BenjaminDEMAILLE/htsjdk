@@ -137,6 +137,10 @@ public class VCFHeaderLine implements Comparable, Serializable {
 
     @Override
     public int compareTo(Object other) {
+        if (other instanceof VCFContigHeaderLine) {
+            // keep the order consistent with VCFContigHeaderLine.compareTo, which orders contig lines by index
+            return -((VCFContigHeaderLine) other).compareTo(this);
+        }
         return toString().compareTo(other.toString());
     }
 

@@ -135,7 +135,8 @@ public class VCFContigHeaderLine extends VCFSimpleHeaderLine {
 
     /**
      * Orders contig lines by index, so that the contigs sort in the correct order, and lines with the same index by
-     * ID, so that a sorted set never drops a line for a different contig. Any other line is compared as
+     * ID, so that a sorted set never drops a line for a different contig. A line with the contig key that is not a
+     * VCFContigHeaderLine has no index and sorts after the contig lines. Any other line is compared as
      * {@link VCFHeaderLine#compareTo} does.
      */
     @Override
@@ -144,6 +145,8 @@ public class VCFContigHeaderLine extends VCFSimpleHeaderLine {
             final VCFContigHeaderLine that = (VCFContigHeaderLine) other;
             final int byIndex = contigIndex.compareTo(that.contigIndex);
             return byIndex != 0 ? byIndex : getID().compareTo(that.getID());
+        } else if (other instanceof VCFHeaderLine && VCFHeader.CONTIG_KEY.equals(((VCFHeaderLine) other).getKey())) {
+            return -1;
         } else {
             return super.compareTo(other);
         }

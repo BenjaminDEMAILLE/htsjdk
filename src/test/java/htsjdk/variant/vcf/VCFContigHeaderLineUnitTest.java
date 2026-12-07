@@ -2,6 +2,9 @@ package htsjdk.variant.vcf;
 
 import htsjdk.HtsjdkTest;
 import htsjdk.samtools.SAMSequenceRecord;
+import java.util.ArrayList;
+import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.Map;
 import org.testng.Assert;
 import org.testng.annotations.Test;
@@ -76,5 +79,24 @@ public class VCFContigHeaderLineUnitTest extends HtsjdkTest {
 
         Assert.assertTrue(b.compareTo(a) < 0);
         Assert.assertTrue(a.compareTo(b) > 0);
+    }
+
+    @Test
+    public void sortedHeaderLinesDoNotDependOnInsertionOrderWithAPlainContigLine() {
+        final VCFHeaderLine zzz = new VCFContigHeaderLine(Map.of("ID", "zzz"), 0);
+        final VCFHeaderLine aaa = new VCFContigHeaderLine(Map.of("ID", "aaa"), 1);
+        final VCFHeaderLine mmm = new VCFHeaderLine(VCFHeader.CONTIG_KEY, "<ID=mmm>");
+        final List<List<VCFHeaderLine>> insertionOrders =
+                List.of(List.of(mmm, zzz, aaa), List.of(zzz, mmm, aaa), List.of(zzz, aaa, mmm));
+        final List<List<VCFHeaderLine>> sorted = new ArrayList<>();
+        for (final List<VCFHeaderLine> lines : insertionOrders) {
+            sorted.add(new ArrayList<>(new VCFHeader(new LinkedHashSet<>(lines)).getMetaDataInSortedOrder()));
+        }
+        Assert.assertEquals(sorted.get(1), sorted.get(0));
+        Assert.assertEquals(sorted.get(2), sorted.get(0));
+        // the contig lines keep their index order
+        Assert.assertTrue(
+                sorted.get(0).indexOf(zzz) < sorted.get(0).indexOf(aaa),
+                sorted.get(0).toString());
     }
 }
