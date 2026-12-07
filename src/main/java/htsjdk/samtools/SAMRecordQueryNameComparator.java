@@ -44,8 +44,8 @@ public class SAMRecordQueryNameComparator implements SAMRecordComparator, Serial
         if (r1Paired || r2Paired) {
             if (!r1Paired) return 1;
             else if (!r2Paired) return -1;
-            else if (samRecord1.getFirstOfPairFlag() && samRecord2.getSecondOfPairFlag()) return -1;
-            else if (samRecord1.getSecondOfPairFlag() && samRecord2.getFirstOfPairFlag()) return 1;
+            cmp = Integer.compare(pairOrder(samRecord1), pairOrder(samRecord2));
+            if (cmp != 0) return cmp;
         }
 
         if (samRecord1.getReadNegativeStrandFlag() != samRecord2.getReadNegativeStrandFlag()) {
@@ -67,6 +67,15 @@ public class SAMRecordQueryNameComparator implements SAMRecordComparator, Serial
             }
         } else if (hitIndex2 != null) return -1;
         return 0;
+    }
+
+    /**
+     * First of pair sorts before second of pair; a record with both or neither flag set sorts between them,
+     * so that the comparison stays transitive.
+     */
+    private static int pairOrder(final SAMRecord samRecord) {
+        if (samRecord.getFirstOfPairFlag() == samRecord.getSecondOfPairFlag()) return 1;
+        return samRecord.getFirstOfPairFlag() ? 0 : 2;
     }
 
     /**

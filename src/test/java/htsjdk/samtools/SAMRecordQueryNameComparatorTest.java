@@ -142,4 +142,45 @@ public class SAMRecordQueryNameComparatorTest extends HtsjdkTest {
         final int comparisonResult = COMPARATOR.compare(record1, record2);
         Assert.assertEquals(Integer.signum(comparisonResult), sign);
     }
+
+    private static SAMRecord pairedRecord(final boolean first, final boolean second) {
+        final SAMRecord record = new SAMRecord(null);
+        record.setReadName("A");
+        record.setReadPairedFlag(true);
+        record.setFirstOfPairFlag(first);
+        record.setSecondOfPairFlag(second);
+        return record;
+    }
+
+    @Test
+    public void testCompareRecordWithBothPairFlagsToItself() {
+        // 0x40 and 0x80 both set: a middle segment of a linear template
+        final SAMRecord both = pairedRecord(true, true);
+        Assert.assertEquals(COMPARATOR.compare(both, both), 0);
+    }
+
+    @Test
+    public void testCompareIsTransitiveAcrossPairFlags() {
+        final SAMRecord firstOnNegativeStrand = pairedRecord(true, false);
+        firstOnNegativeStrand.setReadNegativeStrandFlag(true);
+        final SAMRecord second = pairedRecord(false, true);
+        final SAMRecord neitherSecondary = pairedRecord(false, false);
+        neitherSecondary.setSecondaryAlignment(true);
+
+        final SAMRecord[] records = {firstOnNegativeStrand, second, neitherSecondary};
+        for (final SAMRecord a : records) {
+            for (final SAMRecord b : records) {
+                Assert.assertEquals(
+                        Integer.signum(COMPARATOR.compare(a, b)), -Integer.signum(COMPARATOR.compare(b, a)));
+                for (final SAMRecord c : records) {
+                    if (COMPARATOR.compare(a, b) < 0 && COMPARATOR.compare(b, c) < 0) {
+                        Assert.assertTrue(
+                                COMPARATOR.compare(a, c) < 0,
+                                a.getFlags() + " < " + b.getFlags() + " < " + c.getFlags() + " but not " + a.getFlags()
+                                        + " < " + c.getFlags());
+                    }
+                }
+            }
+        }
+    }
 }
