@@ -122,6 +122,25 @@ public class SAMSequenceDictionaryTest extends HtsjdkTest {
         }
     }
 
+    @Test
+    public void testMergeDictionariesKeepsTagOrder() {
+        // a HashSet would iterate these tags as AS, M5, UR
+        final SAMSequenceRecord rec1 = new SAMSequenceRecord("chr1", 100);
+        rec1.setAttribute(SAMSequenceRecord.MD5_TAG, "0123456789abcdef0123456789abcdef");
+        rec1.setAttribute(SAMSequenceRecord.URI_TAG, "file:/ref.fa");
+        rec1.setAttribute(SAMSequenceRecord.ASSEMBLY_TAG, "GRCh38");
+        final SAMSequenceRecord rec2 = new SAMSequenceRecord("chr1", 100);
+        rec2.setAttribute(SAMSequenceRecord.SPECIES_TAG, "human");
+
+        final SAMSequenceDictionary merged = SAMSequenceDictionary.mergeDictionaries(
+                new SAMSequenceDictionary(Collections.singletonList(rec1)),
+                new SAMSequenceDictionary(Collections.singletonList(rec2)),
+                SAMSequenceDictionary.DEFAULT_DICTIONARY_EQUAL_TAG);
+        Assert.assertEquals(
+                merged.getSequence(0).getSAMString(),
+                "@SQ\tSN:chr1\tLN:100\tM5:0123456789abcdef0123456789abcdef" + "\tUR:file:/ref.fa\tAS:GRCh38\tSP:human");
+    }
+
     @DataProvider
     public Object[][] testIsSameDictionaryData() {
 

@@ -356,7 +356,7 @@ public class SAMSequenceDictionary implements HtsHeader, Serializable {
             final SAMSequenceRecord sMerged = new SAMSequenceRecord(sName, UNKNOWN_SEQUENCE_LENGTH);
             finalDict.addSequence(sMerged);
 
-            final Set<String> allTags = new HashSet<>();
+            final Set<String> allTags = new LinkedHashSet<>();
             s1.getAttributes().forEach(a -> allTags.add(a.getKey()));
             s2.getAttributes().forEach(a -> allTags.add(a.getKey()));
 
