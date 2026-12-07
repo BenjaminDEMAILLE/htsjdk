@@ -6,8 +6,7 @@ import htsjdk.samtools.cram.compression.rans.RANSNx16Decode;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.nio.charset.StandardCharsets;
-import java.util.ArrayList;
-import java.util.List;
+import java.util.Arrays;
 
 /**
  * CRAM 3.1 NameTokenisation decoder, used to compress read names in CRAM files. The NameTokeniser codec exploits
@@ -40,24 +39,19 @@ public class NameTokenisationDecode {
         final int useArith = inBuffer.get() & 0xFF;
         final TokenStreams tokenStreams = new TokenStreams(inBuffer, useArith, numNames, sharedRansDecoder);
 
-        // two-dimensional array of previously decoded tokens, indexed as (nameIndex, tokenPosition - 1); note
-        // that unlike the TYPE stream in TokenStreams, where token position 1 is located at index 1 because of
-        // the use of position 0 for metadata, since there is no metadata stored at position 0 in this list,
-        // position n in the original token stream is located at index n-1 in this list
-        //
-        // we don't preallocate these lists because we don't know how many tokens there will be in each name,
-        // so we'll create each one just-in-time as we need it
-        final List<List<String>> decodedNameTokens = new ArrayList<>(numNames);
-        final ByteBuffer decodedNames = CompressionUtils.allocateByteBuffer(uncompressedLength);
+        // Each name is decoded into a scratch buffer and then copied into the output, where later names find
+        // the tokens they refer to (MATCH, DELTA, DUP) through the offsets kept in DecodedNames.
+        final DecodedNames decodedNames =
+                new DecodedNames(CompressionUtils.allocateByteBuffer(uncompressedLength), numNames);
         for (int i = 0; i < numNames; i++) {
-            decodedNames.put(decodeSingleName(tokenStreams, decodedNameTokens, i));
-            decodedNames.put(nameSeparator);
+            decodeSingleName(tokenStreams, decodedNames, i);
+            decodedNames.output.put(nameSeparator);
         }
-        return decodedNames.array();
+        return decodedNames.output.array();
     }
 
-    private byte[] decodeSingleName(
-            final TokenStreams tokenStreams, final List<List<String>> decodedNameTokens, final int currentNameIndex) {
+    private void decodeSingleName(
+            final TokenStreams tokenStreams, final DecodedNames decodedNames, final int currentNameIndex) {
         // consult tokenStreams[0, TokenStreams.TOKEN_TYPE] to determine if this name uses dup or diff, and either
         // way, determine the reference name from which we will construct this name
         final byte referenceType =
@@ -65,68 +59,57 @@ public class NameTokenisationDecode {
         final ByteBuffer distStream = tokenStreams.getStream(0, referenceType);
         final int referenceName = currentNameIndex - distStream.getInt() & 0xFFFFFFFF;
 
+        decodedNames.startName();
         if (referenceType == TokenStreams.TOKEN_DUP) {
-            // propagate the existing tokens for the reference name and use them for this name (in case there is
-            // a future instance of this same name that refers to THIS name's tokens), and then reconstruct and
-            // return the new name by joining the accumulated tokens
-            decodedNameTokens.add(currentNameIndex, decodedNameTokens.get(referenceName));
-            return String.join("", decodedNameTokens.get(currentNameIndex)).getBytes(StandardCharsets.ISO_8859_1);
+            // reuse the tokens of the reference name for this name (in case there is a future instance of this
+            // same name that refers to THIS name's tokens), and copy the reference name's bytes
+            decodedNames.duplicateName(referenceName);
+            return;
         } else if (referenceType != TokenStreams.TOKEN_DIFF) {
             throw new CRAMException(String.format(
                     "Invalid nameType %s. nameType must be either TOKEN_DIFF or TOKEN_DUP", referenceType));
         }
 
-        // preallocate for DEFAULT_NUMBER_OF_POSITIONS token (columns), but the list size will auto-expand if we exceed
-        // that
-        final List<String> currentNameTokens = new ArrayList<>(DEFAULT_POSITION_ALLOCATION);
-        final StringBuilder decodedNameBuilder = new StringBuilder();
         byte type = -1;
 
         // start at position 1; at position 0, there is only nameType information
         for (int tokenPos = 1; type != TokenStreams.TOKEN_END; tokenPos++) {
             type = tokenStreams.getStream(tokenPos, TokenStreams.TOKEN_TYPE).get();
 
-            // use "" instead of null, otherwise the null is rendered by the joiner as the string "null"
-            String currentToken = "";
-
             switch (type) {
                 case TokenStreams.TOKEN_CHAR:
-                    // Mask off the sign so bytes 0x80-0xFF become chars 0x80-0xFF, not 0xFF80-0xFFFF.
-                    final char currentTokenChar = (char) (tokenStreams
-                                    .getStream(tokenPos, TokenStreams.TOKEN_CHAR)
-                                    .get()
-                            & 0xFF);
-                    currentToken = String.valueOf(currentTokenChar);
+                    decodedNames.append(tokenStreams
+                            .getStream(tokenPos, TokenStreams.TOKEN_CHAR)
+                            .get());
                     break;
                 case TokenStreams.TOKEN_STRING:
-                    currentToken = readString(tokenStreams.getStream(tokenPos, TokenStreams.TOKEN_STRING));
+                    readString(tokenStreams.getStream(tokenPos, TokenStreams.TOKEN_STRING), decodedNames);
                     break;
                 case TokenStreams.TOKEN_DIGITS:
-                    currentToken = getDigitsToken(tokenStreams, tokenPos, TokenStreams.TOKEN_DIGITS);
+                    decodedNames.appendDecimal(getDigitsToken(tokenStreams, tokenPos, TokenStreams.TOKEN_DIGITS), 0);
                     break;
                 case TokenStreams.TOKEN_DIGITS0:
-                    final String digits0Token = getDigitsToken(tokenStreams, tokenPos, TokenStreams.TOKEN_DIGITS0);
+                    final long digits0Token = getDigitsToken(tokenStreams, tokenPos, TokenStreams.TOKEN_DIGITS0);
                     final int lenDigits0Token = tokenStreams
                                     .getStream(tokenPos, TokenStreams.TOKEN_DZLEN)
                                     .get()
                             & 0xFF;
-                    currentToken = leftPadWith0(digits0Token, lenDigits0Token);
+                    decodedNames.appendDecimal(digits0Token, lenDigits0Token);
                     break;
                 case TokenStreams.TOKEN_DELTA:
-                    currentToken = getDeltaToken(
-                            tokenStreams, tokenPos, TokenStreams.TOKEN_DELTA, decodedNameTokens, referenceName);
+                    decodedNames.appendDecimal(
+                            getDeltaToken(
+                                    tokenStreams, tokenPos, TokenStreams.TOKEN_DELTA, decodedNames, referenceName),
+                            0);
                     break;
                 case TokenStreams.TOKEN_DELTA0:
-                    final String delta0Token = getDeltaToken(
-                            tokenStreams, tokenPos, TokenStreams.TOKEN_DELTA0, decodedNameTokens, referenceName);
-                    final int lenDelta0Token = decodedNameTokens
-                            .get(referenceName)
-                            .get(tokenPos - 1)
-                            .length();
-                    currentToken = leftPadWith0(delta0Token, lenDelta0Token);
+                    final long delta0Token = getDeltaToken(
+                            tokenStreams, tokenPos, TokenStreams.TOKEN_DELTA0, decodedNames, referenceName);
+                    final int lenDelta0Token = decodedNames.tokenLength(referenceName, tokenPos);
+                    decodedNames.appendDecimal(delta0Token, lenDelta0Token);
                     break;
                 case TokenStreams.TOKEN_MATCH:
-                    currentToken = decodedNameTokens.get(referenceName).get(tokenPos - 1);
+                    decodedNames.appendToken(referenceName, tokenPos);
                     break;
                 case TokenStreams.TOKEN_END: // tolerate END, it will terminates the enclosing loop
                     break;
@@ -143,19 +126,16 @@ public class NameTokenisationDecode {
                     throw new CRAMException(String.format(
                             "Invalid tokenType : %s. tokenType must be one of the valid token types", type));
             }
-            currentNameTokens.add(tokenPos - 1, currentToken);
-            decodedNameBuilder.append(currentToken);
+            decodedNames.endToken();
         }
-
-        decodedNameTokens.add(currentNameIndex, currentNameTokens);
-        return decodedNameBuilder.toString().getBytes(StandardCharsets.ISO_8859_1);
+        decodedNames.endName();
     }
 
-    private String getDeltaToken(
+    private long getDeltaToken(
             final TokenStreams tokenStreams,
             final int tokenPosition,
             final byte tokenType,
-            final List<List<String>> previousTokensList,
+            final DecodedNames decodedNames,
             final int prevNameIndex) {
         if (tokenType != TokenStreams.TOKEN_DELTA && tokenType != TokenStreams.TOKEN_DELTA0) {
             throw new CRAMException(
@@ -163,11 +143,10 @@ public class NameTokenisationDecode {
         }
 
         try {
-            final String prevToken = previousTokensList.get(prevNameIndex).get(tokenPosition - 1);
-            int prevTokenInt = Integer.parseInt(prevToken);
+            final int prevTokenInt = decodedNames.parseToken(prevNameIndex, tokenPosition);
             final int deltaTokenValue =
                     tokenStreams.getStream(tokenPosition, tokenType).get() & 0xFF;
-            return Long.toString(prevTokenInt + deltaTokenValue);
+            return prevTokenInt + deltaTokenValue;
         } catch (final NumberFormatException e) {
             throw new CRAMException(String.format(
                     "The token in the prior name must be of type %s",
@@ -175,42 +154,183 @@ public class NameTokenisationDecode {
         }
     }
 
-    private String getDigitsToken(final TokenStreams tokenStreams, final int tokenPosition, final byte tokenType) {
+    private long getDigitsToken(final TokenStreams tokenStreams, final int tokenPosition, final byte tokenType) {
         if (tokenType != TokenStreams.TOKEN_DIGITS && tokenType != TokenStreams.TOKEN_DIGITS0) {
             throw new CRAMException(String.format(
                     "Invalid tokenType: %s tokenType must be either TOKEN_DIGITS or TOKEN_DIGITS0", tokenType));
         }
         final ByteBuffer digitsByteBuffer = tokenStreams.getStream(tokenPosition, tokenType);
-        final long digits = digitsByteBuffer.getInt() & 0xFFFFFFFFL;
-        return Long.toString(digits);
+        return digitsByteBuffer.getInt() & 0xFFFFFFFFL;
     }
 
-    private String readString(final ByteBuffer inputBuffer) {
-        // count the number of bytes in the next string; once we know that, we can efficiently convert them
-        // into a string directly from the stream without an intermediate bytebuffer/allocation
+    private void readString(final ByteBuffer inputBuffer, final DecodedNames decodedNames) {
+        // count the number of bytes in the next string, then copy them straight from the stream
         int pos = inputBuffer.position();
         int count = pos;
         while (inputBuffer.get(count) != 0) {
             count++;
         }
-        final String s = new String(
+        decodedNames.append(
                 inputBuffer.array(),
                 pos + inputBuffer.arrayOffset(), // include the offset since we're using the underlying array directly
-                count - pos,
-                StandardCharsets.ISO_8859_1);
+                count - pos);
         inputBuffer.position(count + 1); // skip over the null
-        return s;
     }
 
-    // return value such that it is at least len bytes long with leading zeros
-    private String leftPadWith0(final String value, final int len) {
-        if (value.length() >= len) {
-            return value;
-        } else {
-            final StringBuilder sb = new StringBuilder();
-            sb.append("0".repeat(Math.max(0, len - value.length())));
-            sb.append(value);
-            return sb.toString();
+    /**
+     * The names decoded so far, held in the output buffer, and where their tokens are. Name i starts at
+     * {@code nameStarts[i]} in the output; its tokens end at the offsets {@code tokenEnds[firstTokens[i] ..
+     * firstTokens[i] + tokenCounts[i] - 1]}, which are relative to the start of the name. Every token position
+     * read from the streams has an entry, END and NOP included, so token position p (counted from 1, as in the
+     * streams) is entry p - 1. A name that duplicates another shares that name's entries.
+     */
+    private static final class DecodedNames {
+        final ByteBuffer output;
+        final byte[] outputArray;
+        private int[] nameStarts;
+        private int[] firstTokens;
+        private int[] tokenCounts;
+        private int[] tokenEnds = new int[DEFAULT_POSITION_ALLOCATION];
+        private int numTokenEnds;
+        private int numDecodedNames;
+
+        // the name being decoded; it is copied to the output once complete
+        private byte[] name = new byte[256];
+        private int nameLength;
+        private int nameFirstToken;
+
+        DecodedNames(final ByteBuffer output, final int numNames) {
+            this.output = output;
+            this.outputArray = output.array();
+            final int initialCapacity = Math.min(numNames, 1 << 16);
+            nameStarts = new int[initialCapacity];
+            firstTokens = new int[initialCapacity];
+            tokenCounts = new int[initialCapacity];
+        }
+
+        void startName() {
+            if (numDecodedNames == nameStarts.length) {
+                final int capacity = Math.max(16, nameStarts.length * 2);
+                nameStarts = Arrays.copyOf(nameStarts, capacity);
+                firstTokens = Arrays.copyOf(firstTokens, capacity);
+                tokenCounts = Arrays.copyOf(tokenCounts, capacity);
+            }
+            nameLength = 0;
+            nameFirstToken = numTokenEnds;
+        }
+
+        /** Give the name being decoded the reference name's tokens and bytes, and copy it to the output. */
+        void duplicateName(final int referenceName) {
+            checkNameIndex(referenceName);
+            final int start = output.position();
+            output.put(
+                    outputArray,
+                    nameStarts[referenceName],
+                    tokenCounts[referenceName] == 0
+                            ? 0
+                            : tokenEnds[firstTokens[referenceName] + tokenCounts[referenceName] - 1]);
+            nameStarts[numDecodedNames] = start;
+            firstTokens[numDecodedNames] = firstTokens[referenceName];
+            tokenCounts[numDecodedNames] = tokenCounts[referenceName];
+            numDecodedNames++;
+        }
+
+        /** Copy the name being decoded to the output and record it. */
+        void endName() {
+            nameStarts[numDecodedNames] = output.position();
+            output.put(name, 0, nameLength);
+            firstTokens[numDecodedNames] = nameFirstToken;
+            tokenCounts[numDecodedNames] = numTokenEnds - nameFirstToken;
+            numDecodedNames++;
+        }
+
+        void endToken() {
+            if (numTokenEnds == tokenEnds.length) {
+                tokenEnds = Arrays.copyOf(tokenEnds, tokenEnds.length * 2);
+            }
+            tokenEnds[numTokenEnds++] = nameLength;
+        }
+
+        void append(final byte b) {
+            ensureNameCapacity(1);
+            name[nameLength++] = b;
+        }
+
+        void append(final byte[] bytes, final int offset, final int length) {
+            ensureNameCapacity(length);
+            System.arraycopy(bytes, offset, name, nameLength, length);
+            nameLength += length;
+        }
+
+        /** Append the token at tokenPosition (counted from 1) of an earlier name. */
+        void appendToken(final int nameIndex, final int tokenPosition) {
+            final int entry = tokenEntry(nameIndex, tokenPosition);
+            final int start = tokenStart(nameIndex, entry);
+            append(outputArray, start, nameStarts[nameIndex] + tokenEnds[entry] - start);
+        }
+
+        int tokenLength(final int nameIndex, final int tokenPosition) {
+            final int entry = tokenEntry(nameIndex, tokenPosition);
+            return nameStarts[nameIndex] + tokenEnds[entry] - tokenStart(nameIndex, entry);
+        }
+
+        /** Parse the token at tokenPosition of an earlier name as {@link Integer#parseInt(String)} does. */
+        int parseToken(final int nameIndex, final int tokenPosition) {
+            final int entry = tokenEntry(nameIndex, tokenPosition);
+            final int start = tokenStart(nameIndex, entry);
+            final int end = nameStarts[nameIndex] + tokenEnds[entry];
+            // up to 9 decimal digits always fit in an int; anything else goes through Integer.parseInt
+            if (end > start && end - start <= 9) {
+                int value = 0;
+                for (int i = start; i < end; i++) {
+                    final int digit = outputArray[i] - '0';
+                    if (digit < 0 || digit > 9) {
+                        return Integer.parseInt(
+                                new String(outputArray, start, end - start, StandardCharsets.ISO_8859_1));
+                    }
+                    value = value * 10 + digit;
+                }
+                return value;
+            }
+            return Integer.parseInt(new String(outputArray, start, end - start, StandardCharsets.ISO_8859_1));
+        }
+
+        /** Append the decimal digits of value, left-padded with zeros to at least width bytes. */
+        void appendDecimal(final long value, final int width) {
+            final String digits = Long.toString(value);
+            for (int i = digits.length(); i < width; i++) {
+                append((byte) '0');
+            }
+            ensureNameCapacity(digits.length());
+            for (int i = 0; i < digits.length(); i++) {
+                name[nameLength++] = (byte) digits.charAt(i);
+            }
+        }
+
+        private void ensureNameCapacity(final int extra) {
+            if (nameLength + extra > name.length) {
+                name = Arrays.copyOf(name, Math.max(name.length * 2, nameLength + extra));
+            }
+        }
+
+        private void checkNameIndex(final int nameIndex) {
+            if (nameIndex < 0 || nameIndex >= numDecodedNames) {
+                throw new IndexOutOfBoundsException(
+                        String.format("Index %d out of bounds for length %d", nameIndex, numDecodedNames));
+            }
+        }
+
+        private int tokenEntry(final int nameIndex, final int tokenPosition) {
+            checkNameIndex(nameIndex);
+            if (tokenPosition - 1 >= tokenCounts[nameIndex]) {
+                throw new IndexOutOfBoundsException(String.format(
+                        "Index %d out of bounds for length %d", tokenPosition - 1, tokenCounts[nameIndex]));
+            }
+            return firstTokens[nameIndex] + tokenPosition - 1;
+        }
+
+        private int tokenStart(final int nameIndex, final int entry) {
+            return nameStarts[nameIndex] + (entry == firstTokens[nameIndex] ? 0 : tokenEnds[entry - 1]);
         }
     }
 }

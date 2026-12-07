@@ -142,6 +142,19 @@ public class NameTokenisationTest extends HtsjdkTest {
                 "A00404:52:HG25YDSXX:4:2678:14516:34115",
                 "A00404:52:HG25YDSXX:4:2678:14530:34120")));
 
+        // numbers with leading zeros, signs and more digits than an int holds, empty names, and names that
+        // repeat a repeated name, so that each kind of token is decoded against an earlier name's token
+        readNamesTestCases.add(joinNames(List.of(
+                "r:007:+5:-3:4294967295:2147483647",
+                "r:008:+6:-2:4294967295:2147483647",
+                "r:010:+9:-1:4294967294:2147483648",
+                "",
+                "r:010:+9:-1:4294967294:2147483648",
+                "r:010:+9:-1:4294967294:2147483648",
+                "",
+                "r:0100:+19:0:4294967295:2147483649",
+                "x")));
+
         final List<Object[]> testCases = new ArrayList<>();
         for (final String readName : readNamesTestCases) {
             for (boolean useArith : Arrays.asList(true, false)) {
