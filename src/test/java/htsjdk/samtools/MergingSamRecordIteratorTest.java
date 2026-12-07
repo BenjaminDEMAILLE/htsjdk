@@ -311,4 +311,36 @@ public class MergingSamRecordIteratorTest extends HtsjdkTest {
         samReader1.close();
         samReader2.close();
     }
+
+    @Test
+    public void testUnsortedMergeTakesInputsInOrder() throws Exception {
+        // Enough records that an order other than input order cannot match the expected list by chance
+        final int recordsPerInput = 2000;
+        final List<SamReader> readerList = new ArrayList<>();
+        final List<SAMFileHeader> headerList = new ArrayList<>();
+        final List<String> expectedNames = new ArrayList<>();
+        for (int input = 0; input < 3; input++) {
+            final SAMRecordSetBuilder builder = new SAMRecordSetBuilder(false, SAMFileHeader.SortOrder.unsorted);
+            for (int i = 0; i < recordsPerInput; i++) {
+                final String name = "input" + input + "_read" + i;
+                builder.addFrag(name, 0, 1 + i, false);
+                expectedNames.add(name);
+            }
+            final SamReader reader = builder.getSamReader();
+            readerList.add(reader);
+            headerList.add(reader.getFileHeader());
+        }
+
+        final SamFileHeaderMerger fileHeaderMerger =
+                new SamFileHeaderMerger(SAMFileHeader.SortOrder.unsorted, headerList, false);
+        final List<String> mergedNames = new ArrayList<>();
+        try (final MergingSamRecordIterator iterator =
+                new MergingSamRecordIterator(fileHeaderMerger, readerList, false)) {
+            iterator.forEachRemaining(rec -> mergedNames.add(rec.getReadName()));
+        }
+        Assert.assertEquals(mergedNames, expectedNames);
+        for (final SamReader reader : readerList) {
+            reader.close();
+        }
+    }
 }

@@ -25,6 +25,8 @@ package htsjdk.samtools;
 
 import htsjdk.samtools.util.CloseableIterator;
 import java.util.Collection;
+import java.util.Comparator;
+import java.util.IdentityHashMap;
 import java.util.Map;
 import java.util.PriorityQueue;
 
@@ -69,7 +71,15 @@ public class MergingSamRecordIterator implements CloseableIterator<SAMRecord> {
         this.comparator = getComparator();
         this.readers = readers;
 
-        this.pq = new PriorityQueue<ComparableSamRecordIterator>(readers.size());
+        if (this.sortOrder == SAMFileHeader.SortOrder.unsorted) {
+            // Take the inputs one after another, in the order given, so that the output is the same on every run
+            final Map<SamReader, Integer> inputOrder = new IdentityHashMap<>();
+            for (final SamReader reader : readers) inputOrder.putIfAbsent(reader, inputOrder.size());
+            this.pq = new PriorityQueue<>(
+                    readers.size(), Comparator.comparingInt(iterator -> inputOrder.get(iterator.getReader())));
+        } else {
+            this.pq = new PriorityQueue<ComparableSamRecordIterator>(readers.size());
+        }
 
         for (final SamReader reader : readers) {
             if (!samHeaderMerger.getHeaders().contains(reader.getFileHeader()))
