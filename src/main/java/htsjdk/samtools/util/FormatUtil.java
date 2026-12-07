@@ -35,6 +35,7 @@ import java.text.NumberFormat;
 import java.text.ParseException;
 import java.text.SimpleDateFormat;
 import java.util.Date;
+import java.util.Locale;
 
 /**
  * Simple class used to format object values into a standard format for printing.
@@ -51,12 +52,12 @@ public class FormatUtil {
      * This is necessary because SimpleDateFormat and other formatters are not threadsafe.
      */
     public FormatUtil() {
-        this.dateFormat = new SimpleDateFormat("yyyy-MM-dd");
+        this.dateFormat = new SimpleDateFormat("yyyy-MM-dd", Locale.US);
 
-        this.integerFormat = NumberFormat.getIntegerInstance();
+        this.integerFormat = NumberFormat.getIntegerInstance(Locale.US);
         this.integerFormat.setGroupingUsed(false);
 
-        this.floatFormat = NumberFormat.getNumberInstance();
+        this.floatFormat = NumberFormat.getNumberInstance(Locale.US);
         this.floatFormat.setGroupingUsed(false);
         this.floatFormat.setMaximumFractionDigits(DECIMAL_DIGITS_TO_PRINT);
         this.floatFormat.setRoundingMode(RoundingMode.HALF_DOWN);
