@@ -142,6 +142,43 @@ public class SortingCollectionTest extends HtsjdkTest {
         Assert.assertEquals(countTmpDirEntries(), 0L);
     }
 
+    @DataProvider(name = "merge")
+    public Object[][] mergeTestData() {
+        return new Object[][] {
+            {0, 5}, {1, 5}, {5, 5}, {6, 5}, {1000, 1}, {1000, 7}, {1000, 999}, {5000, 13},
+        };
+    }
+
+    /**
+     * Sorts strings by their length only, so that most records tie with records in other temporary files, and
+     * checks that the merge returns them as a stable sort would: in sort order, and ties in the order they were added.
+     */
+    @Test(dataProvider = "merge")
+    public void testMergeKeepsTiesInInsertionOrder(final int numStrings, final int maxRecordsInRam) {
+        final Comparator<String> byLength = Comparator.comparingInt(String::length);
+        final SortingCollection<String> sortingCollection =
+                SortingCollection.newInstance(String.class, new StringCodec(), byLength, maxRecordsInRam, tmpDir());
+        final Random random = new Random(numStrings);
+        final String[] strings = new String[numStrings];
+        for (int i = 0; i < numStrings; i++) {
+            strings[i] = Integer.toString(i) + "x".repeat(random.nextInt(20));
+            sortingCollection.add(strings[i]);
+        }
+        Arrays.sort(strings, byLength); // stable
+
+        sortingCollection.setDestructiveIteration(false);
+        assertIteratorEqualsList(strings, sortingCollection.iterator());
+
+        // closing part way through the merge closes every temporary file, so they can all be deleted
+        try (CloseableIterator<String> iterator = sortingCollection.iterator()) {
+            for (int i = 0; i < numStrings / 2; i++) {
+                Assert.assertEquals(iterator.next(), strings[i]);
+            }
+        }
+        sortingCollection.cleanup();
+        Assert.assertEquals(countTmpDirEntries(), 0L);
+    }
+
     private void assertIteratorEqualsList(final String[] strings, final Iterator<String> sortingCollection) {
         int i = 0;
         while (sortingCollection.hasNext()) {

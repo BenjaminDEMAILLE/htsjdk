@@ -38,7 +38,6 @@ import java.util.Comparator;
 import java.util.Iterator;
 import java.util.List;
 import java.util.NoSuchElementException;
-import java.util.TreeSet;
 
 /**
  * Collection to which many records can be added.  After all records are added, the collection can be
@@ -471,31 +470,35 @@ public class SortingCollection<T> implements Iterable<T> {
      * This iterator automatically closes when it iterates to the end, but if not iterating
      * to the end it is a good idea to call close().
      * <p>
-     * Algorithm: MergingIterator maintains a PriorityQueue of PeekFileRecordIterators.
+     * Algorithm: MergingIterator maintains a binary min-heap of PeekFileRecordIterators.
      * Each PeekFileRecordIterator iterates through a file in which the records are sorted.
-     * The comparator for PeekFileRecordIterator used by the PriorityQueue peeks at the next record from
-     * the file, so the first element in the PriorityQueue is the file that has the next record to be emitted.
-     * In order to get the next record, the first PeekFileRecordIterator in the PriorityQueue is popped,
-     * the record is obtained from that iterator, and then if that iterator is not empty, it is pushed back into
-     * the PriorityQueue.  Because it now has a different record as its next element, it may go into another
-     * location in the PriorityQueue
+     * The comparator for PeekFileRecordIterator used by the heap peeks at the next record from
+     * the file, so the root of the heap is the file that has the next record to be emitted.
+     * In order to get the next record, the record is obtained from the root iterator, and then, because it
+     * now has a different record as its next element, the root is sifted down to its new place in the heap
+     * (or, if it is empty, it is replaced by the last element of the heap, which is sifted down instead).
+     * Unlike removing the first element of a TreeSet and adding it back, sifting the root down in place
+     * allocates nothing and moves references within one array; it also stops after the first level while
+     * the same file keeps supplying the next records.
      */
     class MergingIterator implements CloseableIterator<T> {
-        private final TreeSet<PeekFileRecordIterator> queue;
+        private final List<PeekFileRecordIterator> heap = new ArrayList<>();
+        private final PeekFileRecordIteratorComparator heapComparator = new PeekFileRecordIteratorComparator();
 
         MergingIterator() {
-            this.queue = new TreeSet<>(new PeekFileRecordIteratorComparator());
             int n = 0;
             log.debug(String.format("Creating merging iterator from %d files", files.size()));
             int suggestedBufferSize = checkMemoryAndAdjustBuffer(files.size());
             for (final Path f : files) {
                 final FileRecordIterator it = new FileRecordIterator(f, suggestedBufferSize);
                 if (it.hasNext()) {
-                    this.queue.add(new PeekFileRecordIterator(it, n++));
+                    this.heap.add(new PeekFileRecordIterator(it, n++));
                 } else {
                     it.close();
                 }
             }
+            // a sorted list is a valid heap
+            this.heap.sort(heapComparator);
         }
 
         // Since we need to open and buffer all temp files in the sorting collection at once it is important
@@ -525,7 +528,7 @@ public class SortingCollection<T> implements Iterable<T> {
 
         @Override
         public boolean hasNext() {
-            return !this.queue.isEmpty();
+            return !this.heap.isEmpty();
         }
 
         @Override
@@ -534,15 +537,37 @@ public class SortingCollection<T> implements Iterable<T> {
                 throw new NoSuchElementException();
             }
 
-            final PeekFileRecordIterator fileIterator = queue.pollFirst();
+            final PeekFileRecordIterator fileIterator = this.heap.get(0);
             final T ret = fileIterator.next();
-            if (fileIterator.hasNext()) {
-                this.queue.add(fileIterator);
-            } else {
+            if (!fileIterator.hasNext()) {
                 ((CloseableIterator<T>) fileIterator.getUnderlyingIterator()).close();
+                final PeekFileRecordIterator last = this.heap.remove(this.heap.size() - 1);
+                if (this.heap.isEmpty()) {
+                    return ret;
+                }
+                this.heap.set(0, last);
             }
-
+            siftDownRoot();
             return ret;
+        }
+
+        /** Moves the root of the heap down until neither of its children sorts before it. */
+        private void siftDownRoot() {
+            final PeekFileRecordIterator root = this.heap.get(0);
+            final int size = this.heap.size();
+            int i = 0;
+            int child;
+            while ((child = 2 * i + 1) < size) {
+                if (child + 1 < size && heapComparator.compare(this.heap.get(child + 1), this.heap.get(child)) < 0) {
+                    child++;
+                }
+                if (heapComparator.compare(this.heap.get(child), root) >= 0) {
+                    break;
+                }
+                this.heap.set(i, this.heap.get(child));
+                i = child;
+            }
+            this.heap.set(i, root);
         }
 
         @Override
@@ -552,10 +577,10 @@ public class SortingCollection<T> implements Iterable<T> {
 
         @Override
         public void close() {
-            while (!this.queue.isEmpty()) {
-                final PeekFileRecordIterator it = this.queue.pollFirst();
+            for (final PeekFileRecordIterator it : this.heap) {
                 ((CloseableIterator<T>) it.getUnderlyingIterator()).close();
             }
+            this.heap.clear();
         }
     }
 
