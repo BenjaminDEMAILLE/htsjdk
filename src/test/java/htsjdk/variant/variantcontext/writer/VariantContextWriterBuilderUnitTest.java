@@ -285,6 +285,16 @@ public class VariantContextWriterBuilderUnitTest extends VariantBaseTest {
     }
 
     @Test
+    public void testVCFStreamWithDefaultOptions() {
+        // DEFAULT_OPTIONS contains INDEX_ON_THE_FLY, which a stream cannot honour
+        final ByteArrayOutputStream stream = new ByteArrayOutputStream();
+        writeHeaderOnly(new VariantContextWriterBuilder()
+                .setReferenceDictionary(dictionary)
+                .setOutputStream(stream));
+        Assert.assertTrue(stream.toString().startsWith("##fileformat=VCF"));
+    }
+
+    @Test
     public void testAsync() {
         final VariantContextWriterBuilder builder = new VariantContextWriterBuilder()
                 .setReferenceDictionary(dictionary)
