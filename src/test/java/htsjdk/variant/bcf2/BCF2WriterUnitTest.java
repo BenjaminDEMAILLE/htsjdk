@@ -1418,6 +1418,26 @@ public class BCF2WriterUnitTest extends VariantBaseTest {
     }
 
     @Test
+    public void infoFieldsAreWrittenInTheSameOrderWhateverTheirInsertionOrder() throws IOException {
+        // "AF" and "CH" share a bucket in a HashMap of 16, so a HashMap iterates them in insertion order
+        final VCFHeader header = gtHeader(VCFHeaderVersion.VCF4_2, 1);
+        header.addMetaDataLine(new VCFInfoHeaderLine("AF", 1, VCFHeaderLineType.Integer, "a"));
+        header.addMetaDataLine(new VCFInfoHeaderLine("CH", 1, VCFHeaderLineType.Integer, "c"));
+        final VariantContextBuilder builder = new VariantContextBuilder("t", "chr1", 100, 100, List.of(REF_A, ALT_C))
+                .genotypes(new GenotypeBuilder("s1", List.of(REF_A, ALT_C)).make());
+        final VariantContext afFirst = new VariantContextBuilder(builder)
+                .attribute("AF", 1)
+                .attribute("CH", 2)
+                .make();
+        final VariantContext chFirst = new VariantContextBuilder(builder)
+                .attribute("CH", 2)
+                .attribute("AF", 1)
+                .make();
+        Assert.assertEquals(
+                Files.readAllBytes(writeBcf(header, chFirst)), Files.readAllBytes(writeBcf(header, afFirst)));
+    }
+
+    @Test
     public void bcftoolsReadsAShorterPlWithoutAnAddedMissingValue() throws IOException {
         if (!BcftoolsTestUtils.isBcftoolsAvailable()) throw new SkipException("bcftools not available");
         final List<String> lines = BcftoolsTestUtils.viewAsVcf(writeBcf(plHeader(), mixedPloidyPls()));

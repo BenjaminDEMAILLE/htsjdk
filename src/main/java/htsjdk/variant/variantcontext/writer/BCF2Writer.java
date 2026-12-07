@@ -68,6 +68,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.TreeSet;
 
 /**
  * Writes BCF2 records to an output stream. The writer is framing-agnostic: it writes to whatever stream it is given.
@@ -629,8 +630,8 @@ public class BCF2Writer extends IndexingVariantContextWriter {
     }
 
     private void buildInfo(VariantContext vc) throws IOException {
-        for (Map.Entry<String, Object> infoFieldEntry : vc.getAttributes().entrySet()) {
-            final String field = infoFieldEntry.getKey();
+        // sorted, as the VCF writer does, so the order does not depend on the attribute map's iteration order
+        for (final String field : new TreeSet<>(vc.getAttributes().keySet())) {
             final BCF2FieldWriter.SiteWriter writer = fieldManager.getSiteFieldWriter(field);
             if (writer == null) errorUnexpectedFieldToWrite(vc, field, "INFO");
             writer.start(encoder, vc);
