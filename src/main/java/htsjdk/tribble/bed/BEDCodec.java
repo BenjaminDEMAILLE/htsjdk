@@ -162,8 +162,8 @@ public class BEDCodec extends AsciiFeatureCodec<BEDFeature> {
             feature.setName(name);
         }
 
-        // Score
-        if (tokenCount > 4) {
+        // Score; "." is a missing score, so keep parsing the columns after it
+        if (tokenCount > 4 && !tokens[4].equals(".")) {
             try {
                 float score = Float.parseFloat(tokens[4]);
                 feature.setScore(score);

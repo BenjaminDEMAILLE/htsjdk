@@ -352,4 +352,13 @@ public class BEDCodecTest extends HtsjdkTest {
             assertMessageContains(e, bed.toString(), "chromStart 'abc'", "chr1\tabc\t200");
         }
     }
+
+    @Test
+    public void testMissingScoreKeepsLaterColumns() {
+        final BEDCodec codec = new BEDCodec();
+        final FullBEDFeature feature = (FullBEDFeature) codec.decode("chr1\t10\t20\tn\t.\t-");
+        Assert.assertEquals(feature.getName(), "n");
+        Assert.assertTrue(Float.isNaN(feature.getScore()));
+        Assert.assertEquals(feature.getStrand(), Strand.NEGATIVE);
+    }
 }
