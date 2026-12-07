@@ -30,6 +30,7 @@ import java.util.Collections;
 import java.util.Comparator;
 import java.util.Iterator;
 import java.util.LinkedList;
+import java.util.List;
 import java.util.Queue;
 import org.testng.Assert;
 import org.testng.annotations.Test;
@@ -196,5 +197,18 @@ public class MergingIteratorTest extends HtsjdkTest {
 
         mergingIterator.close();
         Assert.assertFalse(mergingIterator.hasNext());
+    }
+
+    @Test
+    public void testEqualElementsComeInInputOrder() {
+        // elements are compared by their number only, so "3a" and "3b" are equal to the comparator
+        final Comparator<String> byNumber = Comparator.comparingInt(s -> Integer.parseInt(s.substring(0, 1)));
+        final Collection<CloseableIterator<String>> iterators = new ArrayList<>();
+        iterators.add(new QueueBackedIterator<>(new LinkedList<>(List.of("2a", "3a"))));
+        iterators.add(new QueueBackedIterator<>(new LinkedList<>(List.of("1b", "3b"))));
+
+        final List<String> merged = new ArrayList<>();
+        new MergingIterator<>(byNumber, iterators).forEachRemaining(merged::add);
+        Assert.assertEquals(merged, List.of("1b", "2a", "3a", "3b"));
     }
 }

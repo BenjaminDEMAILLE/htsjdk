@@ -42,8 +42,12 @@ public class MergingIterator<T> implements CloseableIterator<T> {
      */
     private class ComparableIterator extends PeekableIterator<T> implements Comparable<ComparableIterator> {
 
-        public ComparableIterator(final Iterator<T> iterator) {
+        // position of the iterator in the input collection, used to order equal elements
+        private final int index;
+
+        public ComparableIterator(final Iterator<T> iterator, final int index) {
             super(iterator);
+            this.index = index;
         }
 
         @Override
@@ -52,7 +56,8 @@ public class MergingIterator<T> implements CloseableIterator<T> {
                 throw new IllegalStateException("Can't compare two ComparableIterators that have different orderings.");
             }
 
-            return comparator.compare(this.peek(), that.peek());
+            final int cmp = comparator.compare(this.peek(), that.peek());
+            return cmp != 0 ? cmp : Integer.compare(this.index, that.index);
         }
     }
 
@@ -71,7 +76,8 @@ public class MergingIterator<T> implements CloseableIterator<T> {
 
     /**
      * Creates a MergingIterator over the given Collection of iterators whose elements will be
-     * returned in the order defined by the given Comparator.
+     * returned in the order defined by the given Comparator. Elements that compare equal are
+     * returned in the order of their iterators in the Collection.
      */
     public MergingIterator(final Comparator<T> comparator, final Collection<CloseableIterator<T>> iterators) {
         if (iterators.isEmpty()) throw new IllegalArgumentException("One or more CloseableIterators must be provided.");
@@ -79,8 +85,9 @@ public class MergingIterator<T> implements CloseableIterator<T> {
         this.comparator = comparator;
 
         this.queue = new PriorityQueue<ComparableIterator>();
+        int index = 0;
         for (final CloseableIterator<T> iterator : iterators) {
-            this.addIfNotEmpty(new ComparableIterator(iterator));
+            this.addIfNotEmpty(new ComparableIterator(iterator, index++));
         }
 
         // If there are no iterators to read from after adding them all to the prioqueue,
