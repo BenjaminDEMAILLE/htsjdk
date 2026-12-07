@@ -50,7 +50,7 @@ public class ByteArrayLenEncodingTest extends HtsjdkTest {
                     (byte) 0xFF,
                     (byte) 0xFF,
                     (byte) 0xFF,
-                    (byte) 0xFF
+                    (byte) 0x0F
                 }
             },
         };

@@ -87,8 +87,13 @@ public class ITF8Test extends HtsjdkTest {
             // 0xFFFFED6B has highest bit 32 (as all negatives do)
             // set 4 high bits + bits 29-32 (all 1) -> 0xFF
             // write bits 5-28 as 3 bytes -> 0xFF, 0xFE, 0xD6
-            // write lowest 1 byte as-is (duplicating bits 5-8) -> 0x6B
-            {-4757, new byte[] {-1, -1, -2, -42, 107}}
+            // write bits 1-4 in the low half of the last byte -> 0x0B
+            {-4757, new byte[] {-1, -1, -2, -42, 11}},
+            // 0x10000012 has highest bit 29
+            // set 4 high bits + bits 29-32 -> 0xF1
+            // write bits 5-28 as 3 bytes -> 0x00, 0x00, 0x01
+            // write bits 1-4 in the low half of the last byte -> 0x02
+            {0x10000012, new byte[] {-15, 0, 0, 1, 2}}
         };
     }
 
@@ -96,6 +101,14 @@ public class ITF8Test extends HtsjdkTest {
     public void testPredefined(int value, byte[] itf8) {
         final byte[] bytes = ITF8.writeUnsignedITF8(value);
         Assert.assertEquals(itf8, bytes);
+
+        final ByteArrayOutputStream stream = new ByteArrayOutputStream();
+        ITF8.writeUnsignedITF8(value, stream);
+        Assert.assertEquals(stream.toByteArray(), itf8);
+
+        final CRAMByteWriter writer = new CRAMByteWriter();
+        ITF8.writeUnsignedITF8(value, writer);
+        Assert.assertEquals(writer.toByteArray(), itf8);
 
         int n = ITF8.readUnsignedITF8(itf8);
         Assert.assertEquals(value, n);

@@ -16,8 +16,8 @@ public class SubexponentialIntegerEncodingTest extends HtsjdkTest {
             // offset can be any int
             // 128 (0x80) is ITF8-encoded as (0x80, 0x80)
             {128, 32, new byte[] {(byte) 0x80, (byte) 0x80, 32}},
-            // -1 (0xFFFFFFFF) is ITF8-encoded as (0xFF, 0xFF, 0xFF, 0xFF, 0xFF)
-            {-1, 32, new byte[] {(byte) 0xFF, (byte) 0xFF, (byte) 0xFF, (byte) 0xFF, (byte) 0xFF, 32}},
+            // -1 (0xFFFFFFFF) is ITF8-encoded as (0xFF, 0xFF, 0xFF, 0xFF, 0x0F)
+            {-1, 32, new byte[] {(byte) 0xFF, (byte) 0xFF, (byte) 0xFF, (byte) 0xFF, (byte) 0x0F, 32}},
         };
     }
 

@@ -32,7 +32,7 @@ import java.nio.ByteBuffer;
  *      write out [bits 21-28]                      **** note the change in pattern here
  *      write out [bits 13-20]
  *      write out [bits 5-12]
- *      write out [bits 1-8]
+ *      write a byte 0,0,0,0,[bits 1-4]
  *
  */
 public class ITF8 {
@@ -161,7 +161,7 @@ public class ITF8 {
             outputStream.write(((value >> 20) & 0xFF));
             outputStream.write(((value >> 12) & 0xFF));
             outputStream.write(((value >> 4) & 0xFF));
-            outputStream.write((value & 0xFF));
+            outputStream.write((value & 0x0F));
             return 40;
         } catch (IOException e) {
             throw new RuntimeIOException(e);
@@ -210,7 +210,7 @@ public class ITF8 {
         buffer.put((byte) ((value >> 20) & 0xFF));
         buffer.put((byte) ((value >> 12) & 0xFF));
         buffer.put((byte) ((value >> 4) & 0xFF));
-        buffer.put((byte) (value & 0xFF));
+        buffer.put((byte) (value & 0x0F));
         return 40;
     }
 
@@ -279,7 +279,7 @@ public class ITF8 {
         writer.write(((value >> 20) & 0xFF));
         writer.write(((value >> 12) & 0xFF));
         writer.write(((value >> 4) & 0xFF));
-        writer.write((value & 0xFF));
+        writer.write((value & 0x0F));
         return 40;
     }
 
