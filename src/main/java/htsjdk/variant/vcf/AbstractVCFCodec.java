@@ -456,7 +456,7 @@ public abstract class AbstractVCFCodec extends AsciiFeatureCodec<VariantContext>
 
         final List<String> filters = parseFilters(getCachedString(parts[6]), lineNo);
         if (filters != null) {
-            builder.filters(new HashSet<>(filters));
+            builder.filters(new LinkedHashSet<>(filters));
         }
         final Map<String, Object> attrs = parseInfo(parts[7], lineNo);
         builder.attributes(attrs);

@@ -360,6 +360,13 @@ public class AbstractVCFCodecTest extends VariantBaseTest {
     }
 
     @Test
+    public void filtersKeepTheirOrderInTheFile() {
+        // a HashSet would iterate these as q10, aFilter, lowDP
+        final VariantContext vc = decodeUnderOneSampleHeader("chr1\t100\t.\tA\tC\t50\tq10;lowDP;aFilter\t.\tGT\t0/1");
+        Assert.assertEquals(new ArrayList<>(vc.getFilters()), List.of("q10", "lowDP", "aFilter"));
+    }
+
+    @Test
     public void nonIntegerDpIsATribbleException() {
         final VariantContext vc = decodeUnderOneSampleHeader("chr1\t100\t.\tA\tC\t50\tPASS\t.\tGT:DP\t0/1:1.000");
         try {
